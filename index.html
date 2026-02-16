@@ -1,0 +1,1220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Rocket Builder – Wizard + STL Export</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin:0; font-family: system-ui, Segoe UI, Roboto, Arial; background:#0b0f17; color:#e7eefc; }
+    #wrap { display:grid; grid-template-columns: 380px 1fr; height:100vh; }
+    #ui { padding:16px; overflow:auto; border-right:1px solid #1b2436; background:#0e1422; }
+    #view { position:relative; }
+    h1 { font-size:18px; margin:0 0 8px; }
+    .sub { font-size:12px; opacity:.75; line-height:1.35; margin-bottom:10px;}
+    .group { border:1px solid #1b2436; border-radius:12px; padding:12px; margin:10px 0; background:#0b1020; }
+    .row { display:grid; grid-template-columns: 1fr 110px; gap:10px; align-items:center; margin:8px 0; }
+    .row1 { display:grid; grid-template-columns: 1fr; gap:6px; margin:8px 0; }
+    label { font-size:12.5px; opacity:.95; }
+    input[type="number"], select, textarea {
+      width:100%; padding:8px 10px; border-radius:10px; border:1px solid #24314a;
+      background:#0c1324; color:#e7eefc; outline:none;
+    }
+    textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12px; }
+    button {
+      width:100%; padding:10px 12px; border-radius:12px; border:1px solid #2a3a5a;
+      background:#13203a; color:#e7eefc; cursor:pointer; font-weight:650;
+      margin:6px 0;
+    }
+    button:hover { filter:brightness(1.12); }
+    .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .three { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+    .pill { display:inline-block; padding:4px 8px; border-radius:999px; border:1px solid #2a3a5a; background:#101b33; font-size:11px; opacity:.95; }
+    .warn { border-color:#6d4b1c; background:#1a1207; }
+    .err { border-color:#7a2a2a; background:#1d0b0b; }
+    .ok  { border-color:#1f5b34; background:#08170f; }
+    #overlay {
+      position:absolute; left:12px; top:12px; padding:10px 12px;
+      background:rgba(10,14,22,0.72); border:1px solid rgba(60,90,140,0.25);
+      border-radius:12px; font-size:12px; max-width:520px;
+      pointer-events:none;
+    }
+    .tiny { font-size:11px; opacity:.75; }
+    .sep { height:1px; background:#1b2436; margin:10px 0; }
+    .wizardSteps { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+    .stepBtn { width:auto; padding:6px 10px; border-radius:999px; font-size:12px; border:1px solid #2a3a5a; background:#0c1324; }
+    .stepBtn.active { background:#182a52; border-color:#3c5aa0; }
+    .muted { opacity:.7; }
+    .inline { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div id="ui">
+    <h1>🚀 Rocket Builder</h1>
+    <div class="sub">
+      Step-by-step wizard + full freedom controls. Exports **printable STL parts**.
+      <div class="tiny">Units: mm • Default tolerance: 0.20mm (tunable)</div>
+    </div>
+
+    <div class="group">
+      <div class="inline">
+        <b>Mode</b>
+        <span id="modePill" class="pill">Wizard</span>
+      </div>
+      <div class="two" style="margin-top:8px;">
+        <button id="btnWizard">Wizard mode</button>
+        <button id="btnFree">Freedom mode</button>
+      </div>
+      <div id="wizardNav" style="margin-top:10px;">
+        <div class="wizardSteps" id="wizardSteps"></div>
+        <div class="two">
+          <button id="btnPrev">Back</button>
+          <button id="btnNext">Next</button>
+        </div>
+        <div class="tiny muted">Tip: You can click step bubbles too.</div>
+      </div>
+    </div>
+
+    <div class="group">
+      <b>Quality</b>
+      <div class="row">
+        <label>Detail preset</label>
+        <select id="quality">
+          <option value="draft">Draft (fast)</option>
+          <option value="medium" selected>Medium</option>
+          <option value="high">High (smooth)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Tolerance (mm)</label>
+        <input id="tol" type="number" min="0.05" max="0.6" step="0.05" value="0.20">
+      </div>
+      <div class="tiny">Tolerance affects shoulders, couplers, and motor fit. Typical FDM: 0.15–0.30mm.</div>
+    </div>
+
+    <div id="panelWizard" class="group">
+      <b>Wizard Step</b>
+      <div id="wizardTitle" class="tiny" style="margin-top:6px; opacity:.85;"></div>
+      <div id="wizardBody"></div>
+    </div>
+
+    <div id="panelFree" class="group" style="display:none;">
+      <b>Freedom Controls</b>
+      <div class="sep"></div>
+
+      <div class="row"><label>Body OD (mm)</label><input id="bodyOD" type="number" min="10" max="200" step="0.1" value="34"></div>
+      <div class="row"><label>Body length (mm)</label><input id="bodyLength" type="number" min="80" max="2500" step="1" value="300"></div>
+      <div class="row"><label>Wall thickness (mm)</label><input id="wall" type="number" min="0.8" max="6" step="0.1" value="1.8"></div>
+
+      <div class="sep"></div>
+      <div class="row"><label>Nose type</label>
+        <select id="noseType">
+          <option value="conical">Conical</option>
+          <option value="ogive" selected>Ogive-ish</option>
+          <option value="elliptical">Elliptical-ish</option>
+        </select>
+      </div>
+      <div class="row"><label>Nose length (mm)</label><input id="noseLength" type="number" min="20" max="900" step="1" value="120"></div>
+      <div class="row"><label>Tip radius (mm)</label><input id="tipRadius" type="number" min="0" max="12" step="0.1" value="1.0"></div>
+      <div class="row"><label>Shoulder length (mm)</label><input id="shoulderLen" type="number" min="10" max="200" step="1" value="35"></div>
+
+      <div class="sep"></div>
+      <div class="row"><label>Motor preset</label>
+        <select id="motorPreset">
+          <option value="custom" selected>Custom</option>
+          <option value="13mm">13mm</option>
+          <option value="18mm">18mm</option>
+          <option value="24mm">24mm</option>
+          <option value="29mm">29mm</option>
+          <option value="38mm">38mm</option>
+        </select>
+      </div>
+      <div class="row"><label>Motor OD (mm)</label><input id="motorOD" type="number" min="6" max="80" step="0.1" value="18"></div>
+      <div class="row"><label>Motor length (mm)</label><input id="motorLen" type="number" min="20" max="400" step="1" value="70"></div>
+      <div class="row"><label>Mount wall (mm)</label><input id="mountWall" type="number" min="0.8" max="6" step="0.1" value="1.4"></div>
+      <div class="row"><label>Mount length (mm)</label><input id="mountLen" type="number" min="30" max="600" step="1" value="120"></div>
+      <div class="row"><label>Ring count</label><input id="ringCount" type="number" min="1" max="6" step="1" value="2"></div>
+      <div class="row"><label>Ring thickness (mm)</label><input id="ringThk" type="number" min="2" max="10" step="0.5" value="4"></div>
+
+      <div class="sep"></div>
+      <div class="row"><label>Fin count</label><input id="finCount" type="number" min="0" max="8" step="1" value="3"></div>
+      <div class="two">
+        <div class="row1"><label>Root chord (mm)</label><input id="rootChord" type="number" min="10" max="500" step="0.5" value="55"></div>
+        <div class="row1"><label>Tip chord (mm)</label><input id="tipChord" type="number" min="5" max="500" step="0.5" value="25"></div>
+      </div>
+      <div class="two">
+        <div class="row1"><label>Span (mm)</label><input id="finSpan" type="number" min="5" max="300" step="0.5" value="40"></div>
+        <div class="row1"><label>Thickness (mm)</label><input id="finThk" type="number" min="0.8" max="12" step="0.1" value="2.2"></div>
+      </div>
+      <div class="row"><label>Sweep (mm)</label><input id="sweep" type="number" min="-120" max="200" step="0.5" value="18"></div>
+      <div class="row"><label>Fin position from tail (mm)</label><input id="finPos" type="number" min="0" max="2000" step="1" value="30"></div>
+      <div class="row"><label>Fin fillet (mm)</label><input id="fillet" type="number" min="0" max="10" step="0.1" value="0.6"></div>
+
+      <div class="sep"></div>
+      <div class="row"><label>Rail button holes</label>
+        <select id="railHoles">
+          <option value="none" selected>None</option>
+          <option value="m3">M3 clearance</option>
+          <option value="m4">M4 clearance</option>
+        </select>
+      </div>
+      <div class="row"><label>Hole spacing (mm)</label><input id="railSpacing" type="number" min="30" max="400" step="1" value="120"></div>
+    </div>
+
+    <div class="group">
+      <b>Computer Help</b>
+      <div id="advice"></div>
+      <div class="two" style="margin-top:8px;">
+        <button id="btnAutoFix">Auto-Fix Suggestions</button>
+        <button id="btnReset">Reset Defaults</button>
+      </div>
+      <div class="tiny muted">Auto-Fix nudges fins/lengths/thickness to improve stability + printability.</div>
+    </div>
+
+    <div class="group">
+      <b>Export STL Parts</b>
+      <div class="three">
+        <button id="stlBody">Body</button>
+        <button id="stlNose">Nose</button>
+        <button id="stlFins">Fins</button>
+      </div>
+      <div class="three">
+        <button id="stlMount">Motor Mount</button>
+        <button id="stlRings">Rings</button>
+        <button id="stlAll">Export All</button>
+      </div>
+      <div class="tiny muted">Exports as ASCII STL. For best strength: 3–5 perimeters + 20–35% infill (part-dependent).</div>
+    </div>
+
+    <div class="group">
+      <b>Save / Load</b>
+      <div class="two">
+        <button id="btnSave">Save JSON</button>
+        <button id="btnLoad">Load JSON</button>
+      </div>
+      <input id="fileInput" type="file" accept=".json" style="display:none">
+      <textarea id="jsonOut" rows="10" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <div id="view">
+    <div id="overlay">
+      <b>3D Controls</b><br/>
+      Drag = rotate • Scroll = zoom • Right-drag = pan
+      <div class="tiny">If you embed in Wix: set iframe height ~900px for comfort.</div>
+    </div>
+    <canvas id="c"></canvas>
+  </div>
+</div>
+
+<script type="module">
+  import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
+  import { OrbitControls } from "https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js";
+  import { STLExporter } from "https://unpkg.com/three@0.160.0/examples/jsm/exporters/STLExporter.js";
+  import { BufferGeometryUtils } from "https://unpkg.com/three@0.160.0/examples/jsm/utils/BufferGeometryUtils.js";
+
+  // -------------------- Presets / Defaults --------------------
+  const MOTOR_PRESETS = {
+    "13mm": { motorOD: 13.0, motorLen: 45, mountWall: 1.2, mountLen: 90 },
+    "18mm": { motorOD: 18.0, motorLen: 70, mountWall: 1.4, mountLen: 120 },
+    "24mm": { motorOD: 24.0, motorLen: 95, mountWall: 1.6, mountLen: 150 },
+    "29mm": { motorOD: 29.0, motorLen: 125, mountWall: 1.8, mountLen: 180 },
+    "38mm": { motorOD: 38.0, motorLen: 180, mountWall: 2.2, mountLen: 220 },
+  };
+
+  const DEFAULTS = () => ({
+    mode: "wizard",
+    step: 0,
+    quality: "medium",
+    tol: 0.20,
+
+    bodyOD: 34,
+    bodyLength: 300,
+    wall: 1.8,
+
+    noseType: "ogive",
+    noseLength: 120,
+    tipRadius: 1.0,
+    shoulderLen: 35,
+
+    motorPreset: "custom",
+    motorOD: 18,
+    motorLen: 70,
+    mountWall: 1.4,
+    mountLen: 120,
+    ringCount: 2,
+    ringThk: 4,
+
+    finCount: 3,
+    rootChord: 55,
+    tipChord: 25,
+    finSpan: 40,
+    finThk: 2.2,
+    sweep: 18,
+    finPos: 30,
+    fillet: 0.6,
+
+    railHoles: "none",
+    railSpacing: 120,
+  });
+
+  // -------------------- DOM helpers --------------------
+  const $ = (id) => document.getElementById(id);
+
+  const el = {
+    // Mode / wizard
+    modePill: $("modePill"),
+    btnWizard: $("btnWizard"),
+    btnFree: $("btnFree"),
+    wizardNav: $("wizardNav"),
+    wizardSteps: $("wizardSteps"),
+    btnPrev: $("btnPrev"),
+    btnNext: $("btnNext"),
+    panelWizard: $("panelWizard"),
+    panelFree: $("panelFree"),
+    wizardTitle: $("wizardTitle"),
+    wizardBody: $("wizardBody"),
+
+    // Settings
+    quality: $("quality"),
+    tol: $("tol"),
+
+    // Freedom controls
+    bodyOD: $("bodyOD"),
+    bodyLength: $("bodyLength"),
+    wall: $("wall"),
+    noseType: $("noseType"),
+    noseLength: $("noseLength"),
+    tipRadius: $("tipRadius"),
+    shoulderLen: $("shoulderLen"),
+    motorPreset: $("motorPreset"),
+    motorOD: $("motorOD"),
+    motorLen: $("motorLen"),
+    mountWall: $("mountWall"),
+    mountLen: $("mountLen"),
+    ringCount: $("ringCount"),
+    ringThk: $("ringThk"),
+    finCount: $("finCount"),
+    rootChord: $("rootChord"),
+    tipChord: $("tipChord"),
+    finSpan: $("finSpan"),
+    finThk: $("finThk"),
+    sweep: $("sweep"),
+    finPos: $("finPos"),
+    fillet: $("fillet"),
+    railHoles: $("railHoles"),
+    railSpacing: $("railSpacing"),
+
+    advice: $("advice"),
+    btnAutoFix: $("btnAutoFix"),
+    btnReset: $("btnReset"),
+
+    // STL exports
+    stlBody: $("stlBody"),
+    stlNose: $("stlNose"),
+    stlFins: $("stlFins"),
+    stlMount: $("stlMount"),
+    stlRings: $("stlRings"),
+    stlAll: $("stlAll"),
+
+    // Save/load
+    btnSave: $("btnSave"),
+    btnLoad: $("btnLoad"),
+    fileInput: $("fileInput"),
+    jsonOut: $("jsonOut"),
+
+    canvas: $("c"),
+  };
+
+  // -------------------- State --------------------
+  let cfg = DEFAULTS();
+
+  // -------------------- Three.js scene --------------------
+  const renderer = new THREE.WebGLRenderer({ canvas: el.canvas, antialias:true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setClearColor(0x0b0f17, 1);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x0b0f17, 500, 2200);
+
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 12000);
+  camera.position.set(340, 220, 520);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+  const dir = new THREE.DirectionalLight(0xffffff, 0.9);
+  dir.position.set(300, 500, 200);
+  scene.add(dir);
+
+  const grid = new THREE.GridHelper(2400, 60, 0x2a3a5a, 0x1b2436);
+  grid.position.y = -140;
+  scene.add(grid);
+
+  const matBody = new THREE.MeshStandardMaterial({ metalness: 0.12, roughness: 0.58 });
+  const matAccent = new THREE.MeshStandardMaterial({ metalness: 0.08, roughness: 0.66 });
+
+  const model = new THREE.Group();
+  scene.add(model);
+
+  // Separate part groups (for per-part STL export)
+  const parts = {
+    body: new THREE.Group(),
+    nose: new THREE.Group(),
+    fins: new THREE.Group(),
+    mount: new THREE.Group(),
+    rings: new THREE.Group(),
+  };
+  model.add(parts.body, parts.nose, parts.fins, parts.mount, parts.rings);
+
+  // -------------------- Wizard definitions --------------------
+  const WIZARD = [
+    {
+      title: "Step 1 — Choose motor size",
+      render: () => `
+        <div class="row"><label>Motor preset</label>
+          <select id="w_motorPreset">
+            <option value="13mm">13mm</option>
+            <option value="18mm" selected>18mm</option>
+            <option value="24mm">24mm</option>
+            <option value="29mm">29mm</option>
+            <option value="38mm">38mm</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <div class="row"><label>Motor OD (mm)</label><input id="w_motorOD" type="number" min="6" max="80" step="0.1"/></div>
+        <div class="row"><label>Motor length (mm)</label><input id="w_motorLen" type="number" min="20" max="400" step="1"/></div>
+        <div class="tiny muted">If you pick a preset, we auto-fill mount/rings recommendations.</div>
+      `,
+      bind: () => {
+        const p = $("w_motorPreset");
+        const od = $("w_motorOD");
+        const ml = $("w_motorLen");
+
+        p.value = cfg.motorPreset;
+        od.value = cfg.motorOD;
+        ml.value = cfg.motorLen;
+
+        const applyPreset = () => {
+          cfg.motorPreset = p.value;
+          if (cfg.motorPreset !== "custom") {
+            const pr = MOTOR_PRESETS[cfg.motorPreset];
+            cfg.motorOD = pr.motorOD;
+            cfg.motorLen = pr.motorLen;
+            cfg.mountWall = pr.mountWall;
+            cfg.mountLen = pr.mountLen;
+            cfg.ringCount = 2;
+            cfg.ringThk = Math.max(4, cfg.mountWall * 2.2);
+            od.value = cfg.motorOD;
+            ml.value = cfg.motorLen;
+          } else {
+            cfg.motorOD = parseFloat(od.value || cfg.motorOD);
+            cfg.motorLen = parseFloat(ml.value || cfg.motorLen);
+          }
+          rebuildAll();
+        };
+
+        p.addEventListener("change", applyPreset);
+        od.addEventListener("input", () => { cfg.motorPreset="custom"; cfg.motorOD=parseFloat(od.value); rebuildAll(); });
+        ml.addEventListener("input", () => { cfg.motorPreset="custom"; cfg.motorLen=parseFloat(ml.value); rebuildAll(); });
+      }
+    },
+    {
+      title: "Step 2 — Choose body diameter + length",
+      render: () => `
+        <div class="row"><label>Body OD (mm)</label><input id="w_bodyOD" type="number" min="10" max="200" step="0.1"/></div>
+        <div class="row"><label>Body length (mm)</label><input id="w_bodyLength" type="number" min="80" max="2500" step="1"/></div>
+        <div class="row"><label>Wall thickness (mm)</label><input id="w_wall" type="number" min="0.8" max="6" step="0.1"/></div>
+        <div class="tiny muted">We’ll warn if the motor mount can’t fit or walls are too thin for your diameter.</div>
+      `,
+      bind: () => {
+        const bod = $("w_bodyOD");
+        const bl = $("w_bodyLength");
+        const w = $("w_wall");
+        bod.value = cfg.bodyOD;
+        bl.value = cfg.bodyLength;
+        w.value = cfg.wall;
+
+        bod.addEventListener("input", () => { cfg.bodyOD=parseFloat(bod.value); rebuildAll(); });
+        bl.addEventListener("input", () => { cfg.bodyLength=parseFloat(bl.value); rebuildAll(); });
+        w.addEventListener("input", () => { cfg.wall=parseFloat(w.value); rebuildAll(); });
+      }
+    },
+    {
+      title: "Step 3 — Nosecone + shoulder",
+      render: () => `
+        <div class="row"><label>Nose type</label>
+          <select id="w_noseType">
+            <option value="conical">Conical</option>
+            <option value="ogive">Ogive-ish</option>
+            <option value="elliptical">Elliptical-ish</option>
+          </select>
+        </div>
+        <div class="row"><label>Nose length (mm)</label><input id="w_noseLength" type="number" min="20" max="900" step="1"/></div>
+        <div class="row"><label>Tip radius (mm)</label><input id="w_tipRadius" type="number" min="0" max="12" step="0.1"/></div>
+        <div class="row"><label>Shoulder length (mm)</label><input id="w_shoulderLen" type="number" min="10" max="200" step="1"/></div>
+        <div class="tiny muted">Shoulder auto-sizes to fit inside the tube using your tolerance.</div>
+      `,
+      bind: () => {
+        const nt = $("w_noseType");
+        const nl = $("w_noseLength");
+        const tr = $("w_tipRadius");
+        const sl = $("w_shoulderLen");
+
+        nt.value = cfg.noseType;
+        nl.value = cfg.noseLength;
+        tr.value = cfg.tipRadius;
+        sl.value = cfg.shoulderLen;
+
+        nt.addEventListener("change", () => { cfg.noseType=nt.value; rebuildAll(); });
+        nl.addEventListener("input", () => { cfg.noseLength=parseFloat(nl.value); rebuildAll(); });
+        tr.addEventListener("input", () => { cfg.tipRadius=parseFloat(tr.value); rebuildAll(); });
+        sl.addEventListener("input", () => { cfg.shoulderLen=parseFloat(sl.value); rebuildAll(); });
+      }
+    },
+    {
+      title: "Step 4 — Fins",
+      render: () => `
+        <div class="row"><label>Fin count</label><input id="w_finCount" type="number" min="0" max="8" step="1"/></div>
+        <div class="two">
+          <div class="row1"><label>Root chord (mm)</label><input id="w_rootChord" type="number" min="10" max="500" step="0.5"/></div>
+          <div class="row1"><label>Tip chord (mm)</label><input id="w_tipChord" type="number" min="5" max="500" step="0.5"/></div>
+        </div>
+        <div class="two">
+          <div class="row1"><label>Span (mm)</label><input id="w_finSpan" type="number" min="5" max="300" step="0.5"/></div>
+          <div class="row1"><label>Thickness (mm)</label><input id="w_finThk" type="number" min="0.8" max="12" step="0.1"/></div>
+        </div>
+        <div class="row"><label>Sweep (mm)</label><input id="w_sweep" type="number" min="-120" max="200" step="0.5"/></div>
+        <div class="row"><label>Fin position from tail (mm)</label><input id="w_finPos" type="number" min="0" max="2000" step="1"/></div>
+        <div class="row"><label>Fillet (mm)</label><input id="w_fillet" type="number" min="0" max="10" step="0.1"/></div>
+        <div class="tiny muted">We estimate stability (CP/CG). If it’s low, we’ll suggest changes.</div>
+      `,
+      bind: () => {
+        const fc = $("w_finCount");
+        const rc = $("w_rootChord");
+        const tc = $("w_tipChord");
+        const fs = $("w_finSpan");
+        const ft = $("w_finThk");
+        const sw = $("w_sweep");
+        const fp = $("w_finPos");
+        const fl = $("w_fillet");
+
+        fc.value = cfg.finCount;
+        rc.value = cfg.rootChord;
+        tc.value = cfg.tipChord;
+        fs.value = cfg.finSpan;
+        ft.value = cfg.finThk;
+        sw.value = cfg.sweep;
+        fp.value = cfg.finPos;
+        fl.value = cfg.fillet;
+
+        const bindNum = (el, key) => el.addEventListener("input", () => { cfg[key]=parseFloat(el.value); rebuildAll(); });
+        fc.addEventListener("input", () => { cfg.finCount=parseInt(fc.value,10); rebuildAll(); });
+
+        bindNum(rc,"rootChord"); bindNum(tc,"tipChord"); bindNum(fs,"finSpan"); bindNum(ft,"finThk");
+        bindNum(sw,"sweep"); bindNum(fp,"finPos"); bindNum(fl,"fillet");
+      }
+    },
+    {
+      title: "Step 5 — Motor mount + rings + options",
+      render: () => `
+        <div class="row"><label>Mount wall (mm)</label><input id="w_mountWall" type="number" min="0.8" max="6" step="0.1"/></div>
+        <div class="row"><label>Mount length (mm)</label><input id="w_mountLen" type="number" min="30" max="600" step="1"/></div>
+        <div class="row"><label>Ring count</label><input id="w_ringCount" type="number" min="1" max="6" step="1"/></div>
+        <div class="row"><label>Ring thickness (mm)</label><input id="w_ringThk" type="number" min="2" max="10" step="0.5"/></div>
+        <div class="row"><label>Rail button holes</label>
+          <select id="w_railHoles">
+            <option value="none">None</option>
+            <option value="m3">M3 clearance</option>
+            <option value="m4">M4 clearance</option>
+          </select>
+        </div>
+        <div class="row"><label>Hole spacing (mm)</label><input id="w_railSpacing" type="number" min="30" max="400" step="1"/></div>
+        <div class="tiny muted">Mount ID uses motor OD + tolerance. Rings adapt to body ID.</div>
+      `,
+      bind: () => {
+        const mw = $("w_mountWall");
+        const ml = $("w_mountLen");
+        const rc = $("w_ringCount");
+        const rt = $("w_ringThk");
+        const rh = $("w_railHoles");
+        const rs = $("w_railSpacing");
+
+        mw.value = cfg.mountWall;
+        ml.value = cfg.mountLen;
+        rc.value = cfg.ringCount;
+        rt.value = cfg.ringThk;
+        rh.value = cfg.railHoles;
+        rs.value = cfg.railSpacing;
+
+        mw.addEventListener("input", () => { cfg.mountWall=parseFloat(mw.value); rebuildAll(); });
+        ml.addEventListener("input", () => { cfg.mountLen=parseFloat(ml.value); rebuildAll(); });
+        rc.addEventListener("input", () => { cfg.ringCount=parseInt(rc.value,10); rebuildAll(); });
+        rt.addEventListener("input", () => { cfg.ringThk=parseFloat(rt.value); rebuildAll(); });
+        rh.addEventListener("change", () => { cfg.railHoles=rh.value; rebuildAll(); });
+        rs.addEventListener("input", () => { cfg.railSpacing=parseFloat(rs.value); rebuildAll(); });
+      }
+    },
+  ];
+
+  function renderWizardSteps(){
+    el.wizardSteps.innerHTML = "";
+    WIZARD.forEach((s, i) => {
+      const b = document.createElement("button");
+      b.className = "stepBtn" + (i===cfg.step ? " active" : "");
+      b.textContent = String(i+1);
+      b.title = s.title;
+      b.addEventListener("click", () => { cfg.step=i; renderWizard(); });
+      el.wizardSteps.appendChild(b);
+    });
+  }
+
+  function renderWizard(){
+    renderWizardSteps();
+    const step = WIZARD[cfg.step];
+    el.wizardTitle.textContent = step.title;
+    el.wizardBody.innerHTML = step.render();
+    step.bind();
+  }
+
+  // -------------------- Utility: clamp & derived values --------------------
+  function qualityToSegs(q){
+    if (q==="draft") return 42;
+    if (q==="high") return 120;
+    return 72;
+  }
+
+  function getDerived(c){
+    const segs = qualityToSegs(c.quality);
+
+    const bodyOD = c.bodyOD;
+    const bodyID = Math.max(1, bodyOD - 2*c.wall);
+
+    const tol = c.tol;
+
+    // Shoulder fits inside body ID with tolerance (diameter clearance)
+    const shoulderOD = Math.max(1, bodyID - tol);
+
+    // Motor mount: inner diameter = motorOD + tol
+    const mountID = c.motorOD + tol;
+    const mountOD = mountID + 2*c.mountWall;
+
+    // Ensure mount + rings fit inside body ID
+    const ringOD = Math.max(1, bodyID - tol);
+    const ringID = mountOD + tol; // ring inner fits mount
+
+    return { segs, bodyID, shoulderOD, mountID, mountOD, ringOD, ringID };
+  }
+
+  function syncFreePanel(){
+    // Keep freedom inputs aligned with cfg (for mode switching)
+    el.quality.value = cfg.quality;
+    el.tol.value = cfg.tol;
+
+    el.bodyOD.value = cfg.bodyOD;
+    el.bodyLength.value = cfg.bodyLength;
+    el.wall.value = cfg.wall;
+
+    el.noseType.value = cfg.noseType;
+    el.noseLength.value = cfg.noseLength;
+    el.tipRadius.value = cfg.tipRadius;
+    el.shoulderLen.value = cfg.shoulderLen;
+
+    el.motorPreset.value = cfg.motorPreset;
+    el.motorOD.value = cfg.motorOD;
+    el.motorLen.value = cfg.motorLen;
+    el.mountWall.value = cfg.mountWall;
+    el.mountLen.value = cfg.mountLen;
+    el.ringCount.value = cfg.ringCount;
+    el.ringThk.value = cfg.ringThk;
+
+    el.finCount.value = cfg.finCount;
+    el.rootChord.value = cfg.rootChord;
+    el.tipChord.value = cfg.tipChord;
+    el.finSpan.value = cfg.finSpan;
+    el.finThk.value = cfg.finThk;
+    el.sweep.value = cfg.sweep;
+    el.finPos.value = cfg.finPos;
+    el.fillet.value = cfg.fillet;
+
+    el.railHoles.value = cfg.railHoles;
+    el.railSpacing.value = cfg.railSpacing;
+  }
+
+  // -------------------- Geometry builders (printable parts) --------------------
+  function mergeGeoms(geoms){
+    const merged = BufferGeometryUtils.mergeGeometries(geoms, false);
+    merged.computeVertexNormals();
+    return merged;
+  }
+
+  function invertGeom(g){
+    const geo = g.clone();
+    const idx = geo.getIndex();
+    if (idx){
+      for (let i=0;i<idx.count;i+=3){
+        const a=idx.getX(i), b=idx.getX(i+1), c=idx.getX(i+2);
+        idx.setX(i, a); idx.setX(i+1, c); idx.setX(i+2, b);
+      }
+    } else {
+      const pos = geo.getAttribute("position");
+      for (let i=0;i<pos.count;i+=3){
+        swap(pos, i+1, i+2);
+      }
+    }
+    geo.computeVertexNormals();
+    return geo;
+
+    function swap(attr,i1,i2){
+      const x1=attr.getX(i1), y1=attr.getY(i1), z1=attr.getZ(i1);
+      const x2=attr.getX(i2), y2=attr.getY(i2), z2=attr.getZ(i2);
+      attr.setXYZ(i1,x2,y2,z2); attr.setXYZ(i2,x1,y1,z1);
+    }
+  }
+
+  function hollowTube(od, id, length, segs){
+    const rO = od/2;
+    const rI = Math.max(0.5, id/2);
+
+    const outer = new THREE.CylinderGeometry(rO, rO, length, segs, 1, true);
+    const inner = new THREE.CylinderGeometry(rI, rI, length - 0.2, segs, 1, true);
+
+    // small “ring caps” for nicer manifold-ish ends (approx)
+    const capThk = Math.min(1.2, (rO-rI));
+    const topO = new THREE.CylinderGeometry(rO, rO, capThk, segs, 1, false);
+    const topI = new THREE.CylinderGeometry(rI, rI, capThk + 0.02, segs, 1, false);
+    topO.translate(0, length/2 - capThk/2, 0);
+    topI.translate(0, length/2 - capThk/2, 0);
+
+    const botO = new THREE.CylinderGeometry(rO, rO, capThk, segs, 1, false);
+    const botI = new THREE.CylinderGeometry(rI, rI, capThk + 0.02, segs, 1, false);
+    botO.translate(0, -length/2 + capThk/2, 0);
+    botI.translate(0, -length/2 + capThk/2, 0);
+
+    return mergeGeoms([outer, invertGeom(inner), topO, invertGeom(topI), botO, invertGeom(botI)]);
+  }
+
+  function latheNoseOuter(od, noseLen, segs, type, tipRadius){
+    const r = od/2;
+    const pts = [];
+    const steps = 60;
+
+    for (let i=0;i<=steps;i++){
+      const t = i/steps;          // 0..1
+      const y = t * noseLen;      // 0..noseLen
+
+      let rad;
+      if (type === "conical"){
+        rad = r * (1 - t);
+      } else if (type === "elliptical"){
+        rad = r * Math.sqrt(Math.max(0, 1 - t*t));
+      } else { // ogive-ish ease
+        rad = r * (1 - Math.pow(t, 0.65));
+      }
+
+      if (i === steps) rad = Math.max(tipRadius, rad);
+      pts.push(new THREE.Vector2(Math.max(0, rad), y));
+    }
+
+    const g = new THREE.LatheGeometry(pts, segs);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function hollowNoseWithShoulder(c, d){
+    // Outer nose shell + inner nose shell + shoulder tube.
+    // Nose base sits at y=0; tip at y=+noseLen.
+    const segs = d.segs;
+
+    const outer = latheNoseOuter(c.bodyOD, c.noseLength, segs, c.noseType, c.tipRadius);
+
+    // Inner: shrink radius by wall thickness but don’t go negative.
+    const innerOD = Math.max(2, c.bodyOD - 2*c.wall);
+    const inner = latheNoseOuter(innerOD, c.noseLength - Math.max(0, c.wall*0.9), segs, c.noseType, Math.max(0, c.tipRadius - c.wall));
+    inner.translate(0, c.wall*0.8, 0); // shift a bit so inner doesn't poke out the base
+
+    // Shoulder: a short tube that fits inside body ID
+    const shoulderID = Math.max(1, d.shoulderOD - 2*c.wall); // keep it hollow-ish
+    const shoulderOD = d.shoulderOD;
+    const shoulderLen = c.shoulderLen;
+    const shoulder = hollowTube(shoulderOD, shoulderID, shoulderLen, segs);
+    shoulder.translate(0, -shoulderLen/2, 0); // below base
+
+    // Merge nose shell: outer + inverted inner (inner is "void")
+    const noseShell = mergeGeoms([outer, invertGeom(inner)]);
+    // Attach shoulder: just union via merge (non-CSG, but printable for most slicers)
+    const combined = mergeGeoms([noseShell, shoulder]);
+    return combined;
+  }
+
+  function finGeometry(rootChord, tipChord, span, sweep, thk, fillet){
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(0, rootChord);
+    shape.lineTo(span, sweep + tipChord);
+    shape.lineTo(span, sweep);
+    shape.lineTo(0, 0);
+
+    const g = new THREE.ExtrudeGeometry(shape, {
+      depth: thk,
+      bevelEnabled: fillet > 0,
+      bevelThickness: Math.min(fillet, thk*0.35),
+      bevelSize: Math.min(fillet, 2.0),
+      bevelSegments: fillet > 0 ? 2 : 0,
+      steps: 1
+    });
+    g.translate(0, 0, -thk/2);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function motorMountTube(d, segs, mountLen){
+    const od = d.mountOD;
+    const id = d.mountID;
+    return hollowTube(od, id, mountLen, segs);
+  }
+
+  function centeringRing(d, segs, ringThk){
+    // A ring "slice": outer radius = ringOD/2, inner radius = ringID/2
+    const rO = d.ringOD/2;
+    const rI = Math.max(0.5, d.ringID/2);
+
+    const outer = new THREE.CylinderGeometry(rO, rO, ringThk, segs, 1, false);
+    const inner = new THREE.CylinderGeometry(rI, rI, ringThk + 0.02, segs, 1, false);
+    return mergeGeoms([outer, invertGeom(inner)]);
+  }
+
+  // Rail button holes: approximate by punching cylinders via "invert geometry"
+  // (Not true CSG. Many slicers still handle it if volumes overlap. If you want true holes,
+  // we’d switch to a CSG library.)
+  function railHoleCyl(diam, length, segs){
+    const r = diam/2;
+    const g = new THREE.CylinderGeometry(r, r, length, segs, 1, false);
+    return invertGeom(g); // treat as void-ish
+  }
+
+  // -------------------- Recommendations / Stability --------------------
+  function estimateCP(c){
+    const bodyLen = c.bodyLength;
+    const noseLen = c.noseLength;
+    const D = c.bodyOD;
+
+    const cpNose = 0.67 * noseLen;
+    const finArea = 0.5 * (c.rootChord + c.tipChord) * c.finSpan;
+    const finEffect = c.finCount * finArea;
+
+    // fin axial reference (from nose tip): noseLen + distance into body
+    const finAxialFromNose = noseLen + (bodyLen - c.finPos - (c.rootChord * 0.33));
+
+    const wN = 1.0;
+    const wF = Math.max(1.0, finEffect / 5000);
+    return (wN*cpNose + wF*finAxialFromNose) / (wN + wF);
+  }
+
+  function estimateCG(c){
+    // Rough: motor heavy at tail, body mid, nose forward, fins aft mid.
+    const noseLen = c.noseLength;
+    const bodyLen = c.bodyLength;
+
+    const xNose = 0.45 * noseLen;
+    const xBody = noseLen + 0.50 * bodyLen;
+    const xFins = noseLen + (bodyLen - c.finPos - c.rootChord * 0.5);
+    const xMotor = noseLen + (bodyLen - 0.10 * bodyLen);
+
+    // crude masses scaled by size a bit
+    const scale = Math.max(0.7, c.bodyOD / 34);
+    const mNose = 30 * scale;
+    const mBody = 70 * scale;
+    const mFins = (25 + c.finCount * 8) * scale;
+    const mMotor = (80 + (c.motorOD - 18) * 4) * scale;
+
+    const M = mNose + mBody + mFins + mMotor;
+    return (mNose*xNose + mBody*xBody + mFins*xFins + mMotor*xMotor) / M;
+  }
+
+  function recommendations(c){
+    const d = getDerived(c);
+    const notes = [];
+
+    // Fit checks
+    if (d.mountOD + c.tol > d.bodyID) {
+      notes.push({ level:"err", msg:`Motor mount OD (${d.mountOD.toFixed(1)}mm) doesn’t fit inside body ID (${d.bodyID.toFixed(1)}mm). Increase body OD or reduce mount wall.` });
+    }
+
+    // Wall thickness recommendations by diameter
+    const minWall = c.bodyOD <= 40 ? 1.6 : c.bodyOD <= 80 ? 2.0 : 2.6;
+    if (c.wall < minWall) notes.push({ level:"warn", msg:`Body wall thickness low. Recommended ≥ ${minWall.toFixed(1)}mm for this diameter.` });
+
+    // Fin thickness
+    const minFin = 2.0;
+    if (c.finCount > 0 && c.finThk < minFin) notes.push({ level:"warn", msg:`Fin thickness recommended ≥ ${minFin.toFixed(1)}mm.` });
+
+    // Shoulder engagement
+    const minShoulder = Math.max(25, c.bodyOD * 0.7);
+    if (c.shoulderLen < minShoulder) notes.push({ level:"warn", msg:`Shoulder length recommended ≥ ${minShoulder.toFixed(0)}mm for better alignment/strength.` });
+
+    // Stability
+    const cp = estimateCP(c);
+    const cg = estimateCG(c);
+    const margin = (cp - cg) / c.bodyOD; // calibers
+    const target = 1.2;
+
+    if (c.finCount === 0){
+      notes.push({ level:"warn", msg:`No fins selected. Most rockets need fins for stability unless spin-stabilized or guided.` });
+    } else if (margin < target) {
+      notes.push({ level:"err", msg:`Stability margin low (~${margin.toFixed(2)} calibers). Aim ≥ ${target.toFixed(1)}. Try: move fins aft, increase span, increase fin count.` });
+    } else if (margin < 1.6) {
+      notes.push({ level:"warn", msg:`Stability margin OK but modest (~${margin.toFixed(2)} calibers). Consider small improvements for safety.` });
+    } else {
+      notes.push({ level:"ok", msg:`Stability margin looks good (~${margin.toFixed(2)} calibers).` });
+    }
+
+    // Print quality warning
+    if (c.quality === "high") notes.push({ level:"ok", msg:`High quality enabled. Smoothest results, heavier CPU.` });
+
+    // Derived info
+    notes.push({ level:"ok", msg:`Derived: body ID ${d.bodyID.toFixed(1)}mm • shoulder OD ${d.shoulderOD.toFixed(1)}mm • mount ID ${d.mountID.toFixed(1)}mm • mount OD ${d.mountOD.toFixed(1)}mm` });
+
+    return { notes, cp, cg, margin };
+  }
+
+  function autoFix(c){
+    // Gentle nudges: improve stability + printability + fit
+    const out = { ...c };
+    const d = getDerived(out);
+
+    // Fix fit first
+    if (d.mountOD + out.tol > d.bodyID) {
+      // Prefer increasing body OD slightly
+      out.bodyOD = Math.max(out.bodyOD, (d.mountOD + out.tol) + 2*out.wall + 2);
+    }
+
+    // Wall thickness minimums
+    const minWall = out.bodyOD <= 40 ? 1.6 : out.bodyOD <= 80 ? 2.0 : 2.6;
+    out.wall = Math.max(out.wall, minWall);
+
+    // Fin thickness
+    if (out.finCount > 0) out.finThk = Math.max(out.finThk, 2.0);
+
+    // Shoulder length
+    out.shoulderLen = Math.max(out.shoulderLen, Math.max(25, out.bodyOD * 0.7));
+
+    // Stability improvement
+    const rep = recommendations(out);
+    if (out.finCount > 0 && rep.margin < 1.2) {
+      out.finPos = Math.max(0, out.finPos - 12);     // closer to tail
+      out.finSpan = out.finSpan + 4;
+      out.finCount = Math.min(4, Math.max(out.finCount, 3));
+      out.noseLength = Math.max(out.noseLength, out.bodyOD * 3.2);
+    }
+
+    return out;
+  }
+
+  function renderAdvice(){
+    const rep = recommendations(cfg);
+    const pill = (level, text) => {
+      const cls = level==="err" ? "pill err" : level==="warn" ? "pill warn" : "pill ok";
+      return `<div class="${cls}" style="display:block; margin:6px 0; padding:8px 10px; border-radius:12px;">${text}</div>`;
+    };
+    el.advice.innerHTML = rep.notes.map(n => pill(n.level, n.msg)).join("");
+  }
+
+  // -------------------- Build the parts in 3D --------------------
+  function clearGroup(g){
+    while(g.children.length) g.remove(g.children[0]);
+  }
+
+  function rebuildAll(){
+    // Clamp/clean
+    cfg.quality = el.quality.value;
+    cfg.tol = clamp(parseFloat(el.tol.value), 0.05, 0.60);
+
+    cfg.bodyOD = clamp(cfg.bodyOD, 10, 200);
+    cfg.bodyLength = clamp(cfg.bodyLength, 80, 2500);
+    cfg.wall = clamp(cfg.wall, 0.8, 6);
+
+    cfg.noseLength = clamp(cfg.noseLength, 20, 900);
+    cfg.tipRadius = clamp(cfg.tipRadius, 0, 12);
+    cfg.shoulderLen = clamp(cfg.shoulderLen, 10, 200);
+
+    cfg.motorOD = clamp(cfg.motorOD, 6, 80);
+    cfg.motorLen = clamp(cfg.motorLen, 20, 400);
+    cfg.mountWall = clamp(cfg.mountWall, 0.8, 6);
+    cfg.mountLen = clamp(cfg.mountLen, 30, 600);
+    cfg.ringCount = clampInt(cfg.ringCount, 1, 6);
+    cfg.ringThk = clamp(cfg.ringThk, 2, 10);
+
+    cfg.finCount = clampInt(cfg.finCount, 0, 8);
+    cfg.rootChord = clamp(cfg.rootChord, 10, 500);
+    cfg.tipChord = clamp(cfg.tipChord, 5, 500);
+    cfg.finSpan = clamp(cfg.finSpan, 5, 300);
+    cfg.finThk = clamp(cfg.finThk, 0.8, 12);
+    cfg.sweep = clamp(cfg.sweep, -120, 200);
+    cfg.finPos = clamp(cfg.finPos, 0, 2000);
+    cfg.fillet = clamp(cfg.fillet, 0, 10);
+
+    cfg.railSpacing = clamp(cfg.railSpacing, 30, 400);
+
+    // Build derived
+    const d = getDerived(cfg);
+    const segs = d.segs;
+
+    // Clear
+    Object.values(parts).forEach(clearGroup);
+
+    // Body
+    const bodyID = d.bodyID;
+    const bodyGeo = hollowTube(cfg.bodyOD, bodyID, cfg.bodyLength, segs);
+
+    // Optional rail holes (approx)
+    let bodyFinalGeo = bodyGeo;
+    if (cfg.railHoles !== "none"){
+      const holeDia = cfg.railHoles==="m3" ? 3.4 : 4.5;
+      const holeLen = cfg.bodyOD * 2;
+      const hole = railHoleCyl(holeDia, holeLen, Math.min(32, segs));
+
+      // Place two holes along body at fixed azimuth (~side), spaced by railSpacing.
+      const y1 = -cfg.bodyLength/2 + cfg.bodyLength*0.35;
+      const y2 = y1 + cfg.railSpacing;
+
+      const h1 = hole.clone(); h1.rotateZ(Math.PI/2); h1.translate(cfg.bodyOD/2, y1, 0);
+      const h2 = hole.clone(); h2.rotateZ(Math.PI/2); h2.translate(cfg.bodyOD/2, y2, 0);
+
+      bodyFinalGeo = mergeGeoms([bodyGeo, h1, h2]);
+    }
+
+    const bodyMesh = new THREE.Mesh(bodyFinalGeo, matBody);
+    parts.body.add(bodyMesh);
+
+    // Nose (hollow + shoulder) sits on top of body
+    const noseGeo = hollowNoseWithShoulder(cfg, d);
+    // Position: nose base at +bodyLength/2, shoulder extends downward inside tube
+    noseGeo.translate(0, cfg.bodyLength/2, 0);
+    const noseMesh = new THREE.Mesh(noseGeo, matBody);
+    parts.nose.add(noseMesh);
+
+    // Fins (around tail)
+    if (cfg.finCount > 0){
+      const fg = finGeometry(cfg.rootChord, cfg.tipChord, cfg.finSpan, cfg.sweep, cfg.finThk, cfg.fillet);
+      const rOuter = cfg.bodyOD/2;
+
+      for (let i=0;i<cfg.finCount;i++){
+        const fin = new THREE.Mesh(fg, matAccent);
+
+        // Place fin tangent to body
+        fin.position.set(rOuter, -cfg.bodyLength/2 + cfg.finPos, 0);
+
+        // Rotate around body axis
+        const ang = (i / cfg.finCount) * Math.PI * 2;
+        fin.rotateY(ang);
+
+        // Embed slightly for slicer contact
+        fin.translateX(-cfg.wall * 0.35);
+
+        parts.fins.add(fin);
+      }
+    }
+
+    // Motor mount (inside, tail-ish)
+    const mountGeo = motorMountTube(d, segs, cfg.mountLen);
+    const mountMesh = new THREE.Mesh(mountGeo, matAccent);
+    // Put mount near bottom of body
+    mountMesh.position.set(0, -cfg.bodyLength/2 + cfg.mountLen/2 + Math.max(10, cfg.finPos), 0);
+    parts.mount.add(mountMesh);
+
+    // Rings
+    const ringGeo = centeringRing(d, segs, cfg.ringThk);
+    const ringStartY = mountMesh.position.y - cfg.mountLen/2 + cfg.ringThk/2;
+    const ringEndY   = mountMesh.position.y + cfg.mountLen/2 - cfg.ringThk/2;
+
+    for (let i=0;i<cfg.ringCount;i++){
+      const t = cfg.ringCount===1 ? 0.5 : i/(cfg.ringCount-1);
+      const y = ringStartY*(1-t) + ringEndY*t;
+      const ring = new THREE.Mesh(ringGeo, matAccent);
+      ring.position.set(0, y, 0);
+      parts.rings.add(ring);
+    }
+
+    // UI sync / advice / json
+    syncFreePanel();
+    el.jsonOut.value = JSON.stringify(cfg, null, 2);
+    renderAdvice();
+    fitView();
+  }
+
+  function fitView(){
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3(); box.getSize(size);
+    const center = new THREE.Vector3(); box.getCenter(center);
+    controls.target.copy(center);
+
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const dist = maxDim * 1.25 + 240;
+    const dir = new THREE.Vector3(1, 0.6, 1).normalize();
+    camera.position.copy(center.clone().add(dir.multiplyScalar(dist)));
+    camera.near = Math.max(0.1, dist/220);
+    camera.far = dist * 25;
+    camera.updateProjectionMatrix();
+  }
+
+  // -------------------- STL Export helpers --------------------
+  function groupToMergedGeometry(group){
+    const meshes = [];
+    group.traverse(o => { if (o.isMesh) meshes.push(o); });
+
+    const geoms = meshes.map(m => {
+      const g = m.geometry.clone();
+      m.updateMatrixWorld(true);
+      g.applyMatrix4(m.matrixWorld);
+      return g;
+    });
+
+    return mergeGeoms(geoms);
+  }
+
+  function downloadText(text, filename){
+    const blob = new Blob([text], { type:"text/plain" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 800);
+  }
+
+  function exportGroupSTL(group, filename){
+    const merged = groupToMergedGeometry(group);
+    const exporter = new STLExporter();
+    const stl = exporter.parse(new THREE.Mesh(merged, matBody), { binary:false });
+    downloadText(stl, filename);
+  }
+
+  function exportAll(){
+    exportGroupSTL(parts.body,  "rocket_body.stl");
+    exportGroupSTL(parts.nose,  "rocket_nose.stl");
+    exportGroupSTL(parts.fins,  "rocket_fins.stl");
+    exportGroupSTL(parts.mount, "rocket_motor_mount.stl");
+    exportGroupSTL(parts.rings, "rocket_centering_rings.stl");
+  }
+
+  // -------------------- Save / Load --------------------
+  function saveJSON(){
+    downloadText(JSON.stringify(cfg, null, 2), "rocket_design.json");
+  }
+
+  async function loadJSONFile(e){
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try{
+      const text = await file.text();
+      const loaded = JSON.parse(text);
+      cfg = { ...DEFAULTS(), ...loaded };
+      setMode(cfg.mode || "wizard");
+      rebuildAll();
+      if (cfg.mode === "wizard") renderWizard();
+    }catch{
+      alert("Invalid JSON file.");
+    } finally {
+      e.target.value = "";
+    }
+  }
+
+  // -------------------- Mode switching --------------------
+  function setMode(mode){
+    cfg.mode = mode;
+    el.modePill.textContent = mode === "wizard" ? "Wizard" : "Freedom";
+    el.panelWizard.style.display = mode === "wizard" ? "block" : "none";
+    el.panelFree.style.display = mode === "wizard" ? "none" : "block";
+    el.wizardNav.style.display = mode === "wizard" ? "block" : "none";
+  }
+
+  // -------------------- Bind UI events --------------------
+  el.btnWizard.addEventListener("click", () => { setMode("wizard"); renderWizard(); });
+  el.btnFree.addEventListener("click", () => { setMode("free"); });
+
+  el.btnPrev.addEventListener("click", () => { cfg.step = Math.max(0, cfg.step-1); renderWizard(); });
+  el.btnNext.addEventListener("click", () => { cfg.step = Math.min(WIZARD.length-1, cfg.step+1); renderWizard(); });
+
+  el.quality.addEventListener("change", () => { cfg.quality = el.quality.value; rebuildAll(); });
+  el.tol.addEventListener("input", () => { cfg.tol = parseFloat(el.tol.value); rebuildAll(); });
+
+  // Freedom mode bindings
+  function bindFree(){
+    const num = (e, key) => e.addEventListener("input", () => { cfg[key]=parseFloat(e.value); rebuildAll(); });
+    const int = (e, key) => e.addEventListener("input", () => { cfg[key]=parseInt(e.value,10); rebuildAll(); });
+    const sel = (e, key) => e.addEventListener("change", () => { cfg[key]=e.value; rebuildAll(); });
+
+    num(el.bodyOD,"bodyOD"); num(el.bodyLength,"bodyLength"); num(el.wall,"wall");
+    sel(el.noseType,"noseType"); num(el.noseLength,"noseLength"); num(el.tipRadius,"tipRadius"); num(el.shoulderLen,"shoulderLen");
+
+    sel(el.motorPreset,"motorPreset");
+    el.motorPreset.addEventListener("change", () => {
+      if (cfg.motorPreset !== "custom"){
+        const pr = MOTOR_PRESETS[cfg.motorPreset];
+        cfg.motorOD = pr.motorOD; cfg.motorLen = pr.motorLen; cfg.mountWall = pr.mountWall; cfg.mountLen = pr.mountLen;
+        cfg.ringCount = 2; cfg.ringThk = Math.max(4, cfg.mountWall * 2.2);
+      }
+      rebuildAll();
+    });
+    num(el.motorOD,"motorOD"); num(el.motorLen,"motorLen"); num(el.mountWall,"mountWall"); num(el.mountLen,"mountLen");
+    int(el.ringCount,"ringCount"); num(el.ringThk,"ringThk");
+
+    int(el.finCount,"finCount"); num(el.rootChord,"rootChord"); num(el.tipChord,"tipChord");
+    num(el.finSpan,"finSpan"); num(el.finThk,"finThk"); num(el.sweep,"sweep");
+    num(el.finPos,"finPos"); num(el.fillet,"fillet");
+
+    sel(el.railHoles,"railHoles"); num(el.railSpacing,"railSpacing");
+  }
+  bindFree();
+
+  // Advice buttons
+  el.btnAutoFix.addEventListener("click", () => { cfg = autoFix(cfg); rebuildAll(); if (cfg.mode==="wizard") renderWizard(); });
+  el.btnReset.addEventListener("click", () => { cfg = DEFAULTS(); setMode("wizard"); rebuildAll(); renderWizard(); });
+
+  // STL buttons
+  el.stlBody.addEventListener("click", () => exportGroupSTL(parts.body, "rocket_body.stl"));
+  el.stlNose.addEventListener("click", () => exportGroupSTL(parts.nose, "rocket_nose.stl"));
+  el.stlFins.addEventListener("click", () => exportGroupSTL(parts.fins, "rocket_fins.stl"));
+  el.stlMount.addEventListener("click", () => exportGroupSTL(parts.mount, "rocket_motor_mount.stl"));
+  el.stlRings.addEventListener("click", () => exportGroupSTL(parts.rings, "rocket_centering_rings.stl"));
+  el.stlAll.addEventListener("click", exportAll);
+
+  // Save/load
+  el.btnSave.addEventListener("click", saveJSON);
+  el.btnLoad.addEventListener("click", () => el.fileInput.click());
+  el.fileInput.addEventListener("change", loadJSONFile);
+
+  // -------------------- Resize / render loop --------------------
+  function onResize(){
+    const w = el.canvas.clientWidth;
+    const h = el.canvas.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener("resize", onResize);
+
+  function tick(){
+    controls.update();
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+
+  // -------------------- Helpers --------------------
+  function clamp(v,min,max){ return Math.min(max, Math.max(min, v)); }
+  function clampInt(v,min,max){ return Math.min(max, Math.max(min, v|0)); }
+
+  // -------------------- Start --------------------
+  setMode(cfg.mode);
+  rebuildAll();
+  renderWizard();
+  onResize();
+  tick();
+</script>
+</body>
+</html>
